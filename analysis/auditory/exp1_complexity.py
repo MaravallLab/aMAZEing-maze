@@ -23,7 +23,9 @@ differs between sets, so without it the two would be confounded):
                                                  with its peak inside the range
 
 compared by likelihood-ratio tests, for c the temporal and the spectral
-measure in turn (each standardised). Vocalisations do not repeat and have
+measure in turn (each standardised). The figure draws the index with each
+set's average removed, and, over all blocks, also with the sets pooled (pi ~ c
++ c^2 without the set), whose shapes come from the differences between sets. Vocalisations do not repeat and have
 no temporal value; they are left out.
 
 A second part asks the same question within the seven recordings of the
@@ -155,54 +157,71 @@ def run_stats(d, comp, say):
                 say(f"    {s:12s} {len(g)} stimuli  rho = {rho:+.2f}, p = {p:.2f}")
 
 
-def draw(d, comp, path, thesis=False):
-    fig, axes = plt.subplots(1, 3, figsize=(6.3, 2.3) if thesis else (12, 3.8),
-                             gridspec_kw={"width_ratios": [1.1, 1, 1]})
+# the colours of the four sets, those of the pattern figures of exp1_individuals.py
+SET_COLOURS = {"TEM": "#00838F", "Intervals 1": "#1565C0", "Intervals 2": "#7E57C2",
+               "Sequences": "#1F2937"}
+
+
+def draw_preference(ax, d, col, name, y, thesis):
+    """The index y of each stimulus against one measure (medians and quartiles over
+    mice) with a quadratic fit: y is the index itself (all sets pooled) or the index
+    from its set's mean (the set accounted for)."""
+    g = d.groupby(["set", "stimulus", "family"], as_index=False).agg(
+        med=(y, "median"), q1=(y, lambda v: v.quantile(0.25)),
+        q3=(y, lambda v: v.quantile(0.75)), value=(col, "first"))
+    for _, r in g.iterrows():
+        ax.plot([r["value"]] * 2, [r["q1"], r["q3"]], color=SET_COLOURS[r["set"]], lw=0.7, alpha=0.5)
+        ax.scatter(r["value"], r["med"], color=SET_COLOURS[r["set"]], marker=SET_MARKERS[r["set"]],
+                   s=18 if thesis else 30, zorder=3, edgecolor="white", linewidth=0.3)
+    mu, sd = d[col].mean(), d[col].std()
+    x = d.assign(c=(d[col] - mu) / sd, c2=((d[col] - mu) / sd) ** 2)
+    m = fit(x.assign(pi=x[y]), "pi ~ c + c2")
+    grid = np.linspace(d[col].min(), d[col].max(), 100)
+    zg = (grid - mu) / sd
+    ax.plot(grid, m.params["Intercept"] + m.params["c"] * zg + m.params["c2"] * zg ** 2,
+            color="black", lw=1.1, ls=(0, (3, 1.5)))
+    ax.axhline(0, color="grey", lw=0.5)
+    ax.set_xlabel(name)
+
+
+def draw(d, comp, path, thesis=False, pooled=True):
+    """(a) the stimuli on both measures; (b, c) the index against each, with each
+    set's average removed; and, if pooled, (d, e) the same with the sets pooled."""
+    rows = 2 if pooled else 1
+    size = (426.79 / 72.27, 4.6 if pooled else 2.6) if thesis else (12, 3.8 * rows)
+    fig = plt.figure(figsize=size, constrained_layout=True)
+    left, right = fig.subfigures(1, 2, width_ratios=[1.0, 2.05])
+    bands = np.atleast_1d(right.subfigures(rows, 1))
     # (a) every synthetic stimulus in the two measures
-    ax = axes[0]
+    ax = left.subplots()
     for _, r in comp.iterrows():
-        ax.scatter(r["temporal_bits"], r["spectral"], color=COLOURS.get(r["family"], "#424242"),
-                   marker=SET_MARKERS[r["set"]], s=14 if thesis else 26, zorder=3,
+        ax.scatter(r["temporal_bits"], r["spectral"], color=SET_COLOURS[r["set"]],
+                   marker=SET_MARKERS[r["set"]], s=18 if thesis else 30, zorder=3,
                    edgecolor="white", linewidth=0.3)
     ax.set_xlabel("Temporal complexity (bits)")
     ax.set_ylabel("Spectral complexity")
-    ax.set_title("(a) the synthetic stimuli" if thesis else "The synthetic stimuli",
-                 loc="left" if thesis else "center")
-    handles = [plt.Line2D([], [], marker=m, ls="", color="#616161", label=s,
-                          markersize=3.5 if thesis else 6) for s, m in SET_MARKERS.items()]
-    ax.legend(handles=handles, fontsize=5.5 if thesis else 7, frameon=False, loc="upper left")
+    ax.set_title("(a) the synthetic stimuli", loc="left")
+    handles = [plt.Line2D([], [], marker=SET_MARKERS[s], ls="", color=SET_COLOURS[s], label=s,
+                          markersize=4.5 if thesis else 6) for s in SET_MARKERS]
+    ax.legend(handles=handles, fontsize=7 if thesis else 8, frameon=False, loc="upper left",
+              handlelength=1.0, handletextpad=0.2, borderpad=0.0, labelspacing=0.4)
+    ax.spines[["top", "right"]].set_visible(False)
 
-    # (b), (c) preference against each measure, centred on each set's mean
     d = d.copy()
     d["pi_c"] = d["pi"] - d.groupby("set")["pi"].transform("mean")
-    for k, (ax, (col, name)) in enumerate(zip(axes[1:], MEASURES)):
-        g = d.groupby(["set", "stimulus", "family"], as_index=False).agg(
-            med=("pi_c", "median"), q1=("pi_c", lambda v: v.quantile(0.25)),
-            q3=("pi_c", lambda v: v.quantile(0.75)), value=(col, "first"))
-        for _, r in g.iterrows():
-            colour = COLOURS.get(r["family"], "#424242")
-            ax.plot([r["value"]] * 2, [r["q1"], r["q3"]], color=colour, lw=0.7, alpha=0.6)
-            ax.scatter(r["value"], r["med"], color=colour, marker=SET_MARKERS[r["set"]],
-                       s=14 if thesis else 26, zorder=3, edgecolor="white", linewidth=0.3)
-        # the quadratic fit, set effects removed
-        mu, sd = d[col].mean(), d[col].std()
-        x = d.assign(c=(d[col] - mu) / sd, c2=((d[col] - mu) / sd) ** 2)
-        m = fit(x.assign(pi=x["pi_c"]), "pi ~ c + c2")
-        grid = np.linspace(d[col].min(), d[col].max(), 100)
-        zg = (grid - mu) / sd
-        ax.plot(grid, m.params["Intercept"] + m.params["c"] * zg + m.params["c2"] * zg ** 2,
-                color="black", lw=1, ls=(0, (3, 1.5)))
-        ax.axhline(0, color="grey", lw=0.5)
-        ax.set_xlabel(name)
-        letter = "bc"[k]
-        ax.set_title(f"({letter}) preference against it" if thesis else f"Preference against {name.lower()}",
-                     loc="left" if thesis else "center")
-        if k == 0:
-            ax.set_ylabel("Preference index against silence,\nfrom its set's mean")
-    for ax in axes:
-        ax.spines["top"].set_visible(False)
-        ax.spines["right"].set_visible(False)
-    fig.tight_layout()
+    letters = iter("bcde")
+    for band, (y, heading) in zip(bands, (("pi_c", "Each set's average removed"),
+                                          ("pi", "Sets pooled"))):
+        band.suptitle(heading, fontsize=plt.rcParams["axes.titlesize"], x=0.12, ha="left")
+        axes = band.subplots(1, 2, sharey=True)
+        for k, (ax, (col, name)) in enumerate(zip(axes, MEASURES)):
+            draw_preference(ax, d, col, name, y, thesis)
+            ax.set_title(f"({next(letters)})", loc="left")
+            if col == "spectral":
+                ax.xaxis.set_major_locator(plt.MultipleLocator(0.05))
+            if k == 0:
+                ax.set_ylabel("Preference index")
+            ax.spines[["top", "right"]].set_visible(False)
     for ext in ("png", "pdf"):
         fig.savefig(f"{path}.{ext}", dpi=200)
     plt.close(fig)
@@ -410,12 +429,14 @@ def main():
     with open(os.path.join(out, "stats.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
 
-    draw(d, comp, os.path.join(out, "fig_complexity"))
+    draw(d, comp, os.path.join(out, "fig_complexity"), pooled=not args.shuffled_only)
     if args.thesis_figures:
-        with plt.rc_context({"font.family": "serif", "font.size": 7, "axes.titlesize": 7,
-                             "axes.labelsize": 7, "xtick.labelsize": 6, "ytick.labelsize": 6,
+        # drawn at the thesis text width, so that the labels print at their size
+        with plt.rc_context({"font.family": "serif", "font.size": 8.5, "axes.titlesize": 8.5,
+                             "axes.labelsize": 8.5, "xtick.labelsize": 7.5, "ytick.labelsize": 7.5,
                              "pdf.fonttype": 42}):
-            draw(d, comp, os.path.join(args.thesis_figures, f"fig_exp1_complexity{suffix}"), thesis=True)
+            draw(d, comp, os.path.join(args.thesis_figures, f"fig_exp1_complexity{suffix}"),
+                 thesis=True, pooled=not args.shuffled_only)
 
     vocalisations(os.path.join(base, "stimulus_pi" + suffix, "stimulus_pi.csv"), comp, out,
                   suffix, args.thesis_figures)
