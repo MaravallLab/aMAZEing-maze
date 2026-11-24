@@ -90,6 +90,9 @@ from exp1_stimulus_pi import COLOURS, label
 SET_MARKERS = {"TEM": "o", "Intervals 1": "s", "Intervals 2": "D", "Sequences": "^"}
 MEASURES = [("temporal_bits", "Temporal complexity (bits)"),
             ("spectral", "Spectral complexity")]
+# what the axes say; spectral complexity is a normalised entropy, without a unit
+AXIS_LABELS = {"temporal_bits": "Temporal complexity (bits)",
+               "spectral": "Spectral complexity (norm)"}
 
 # Where the day 6 recordings live differs between computers; the first that
 # exists is used. Add a line for a new computer rather than replacing one.
@@ -181,7 +184,7 @@ def draw_preference(ax, d, col, name, y, thesis):
     ax.plot(grid, m.params["Intercept"] + m.params["c"] * zg + m.params["c2"] * zg ** 2,
             color="black", lw=1.1, ls=(0, (3, 1.5)))
     ax.axhline(0, color="grey", lw=0.5)
-    ax.set_xlabel(name)
+    ax.set_xlabel(AXIS_LABELS[col])
 
 
 def draw(d, comp, path, thesis=False, pooled=True):
@@ -199,7 +202,7 @@ def draw(d, comp, path, thesis=False, pooled=True):
                    marker=SET_MARKERS[r["set"]], s=18 if thesis else 30, zorder=3,
                    edgecolor="white", linewidth=0.3)
     ax.set_xlabel("Temporal complexity (bits)")
-    ax.set_ylabel("Spectral complexity")
+    ax.set_ylabel(AXIS_LABELS["spectral"])
     ax.set_title("(a) the synthetic stimuli", loc="left")
     handles = [plt.Line2D([], [], marker=SET_MARKERS[s], ls="", color=SET_COLOURS[s], label=s,
                           markersize=4.5 if thesis else 6) for s in SET_MARKERS]
@@ -337,12 +340,12 @@ def draw_vocalisations(v, comp, voc, path, thesis=False, measure="spectral_audib
     ax.set_xticks(range(len(order)))
     ax.set_xticklabels([s.replace("Intervals ", "Int. ").replace("Vocalisations", "Voc.")
                         .replace("Sequences", "Seq.") for s in order])
-    ax.set_ylabel("Spectral complexity")
+    ax.set_ylabel(AXIS_LABELS["spectral"])
     ax.set_title("(a) every stimulus" if thesis else "Spectral complexity by set",
                  loc="left" if thesis else "center")
 
     # (b), (c) preference against each, within the vocalisations
-    preference_panel(axes[1], v, measure, "Spectral complexity", thesis, size)
+    preference_panel(axes[1], v, measure, AXIS_LABELS["spectral"], thesis, size)
     axes[1].set_ylabel("Preference index against silence")
     axes[1].set_title("(b) the recordings, spectral" if thesis else "Preference and spectral complexity",
                       loc="left" if thesis else "center")
@@ -433,7 +436,7 @@ def main():
     if args.thesis_figures:
         # drawn at the thesis text width, so that the labels print at their size
         with plt.rc_context({"font.family": "serif", "font.size": 8.5, "axes.titlesize": 8.5,
-                             "axes.labelsize": 8.5, "xtick.labelsize": 7.5, "ytick.labelsize": 7.5,
+                             "axes.labelsize": 8, "xtick.labelsize": 7.5, "ytick.labelsize": 7.5,
                              "pdf.fonttype": 42}):
             draw(d, comp, os.path.join(args.thesis_figures, f"fig_exp1_complexity{suffix}"),
                  thesis=True, pooled=not args.shuffled_only)
