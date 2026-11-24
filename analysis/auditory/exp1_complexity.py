@@ -346,7 +346,7 @@ def draw_vocalisations(v, comp, voc, path, thesis=False, measure="spectral_audib
     axes[1].set_ylabel("Preference index against silence")
     axes[1].set_title("(b) the recordings, spectral" if thesis else "Preference and spectral complexity",
                       loc="left" if thesis else "center")
-    preference_panel(axes[2], v, "temporal", "Temporal complexity (entropy)", thesis, size)
+    preference_panel(axes[2], v, "temporal", "Temporal complexity", thesis, size)
     axes[2].set_title("(c) the recordings, temporal" if thesis else "Preference and temporal complexity",
                       loc="left" if thesis else "center")
     axes[2].sharey(axes[1])
