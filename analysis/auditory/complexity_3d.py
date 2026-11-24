@@ -270,7 +270,7 @@ def figure(places, mice, measures, groups, title):
         scene=dict(
             xaxis=dict(title=dict(text="Temporal complexity (bits)"), backgroundcolor="white",
                        gridcolor="#E0E0E0", zeroline=False),
-            yaxis=dict(title=dict(text="Spectral complexity"), backgroundcolor="white",
+            yaxis=dict(title=dict(text="Spectral complexity (norm)"), backgroundcolor="white",
                        gridcolor="#E0E0E0", zeroline=False),
             zaxis=dict(title=dict(text=measures[0]["axis"]), range=measures[0]["range"],
                        backgroundcolor="white", gridcolor="#E0E0E0", zeroline=False),
@@ -307,7 +307,7 @@ def write_static(fig, key, path):
                         legend=dict(font=dict(size=16), x=0.99, xanchor="right", y=0.97),
                         scene=dict(zaxis=dict(title=dict(text=m["axis"]), range=m["still_range"]),
                                    camera=dict(eye=dict(x=1.3, y=-1.42, z=0.55),
-                                               center=dict(x=0, y=0, z=-0.1))))
+                                               center=dict(x=0, y=0, z=-0.155))))
     still.update_traces(selector=dict(name="stimulus names"), textfont=dict(size=13))
     for ext in ("png", "pdf"):
         still.write_image(f"{path}.{ext}", width=1500, height=950, scale=2 if ext == "png" else 1)

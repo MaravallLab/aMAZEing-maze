@@ -340,7 +340,7 @@ def fig_complexity(table: pd.DataFrame, idx: pd.DataFrame, out: Path, st: dict):
                xytext=(0, 5), textcoords="offset points", ha="center", va="bottom",
                fontsize=6, color=GREY)
     a.set_xlabel("Temporal complexity (bits)")
-    a.set_ylabel("Spectral complexity")
+    a.set_ylabel("Spectral complexity (norm)")
     a.text(0.02, 0.98, "(a)", transform=a.transAxes, ha="left", va="top",
            fontweight="bold")
     a.legend(frameon=False, fontsize=6, loc="lower right", ncol=2, columnspacing=0.8)

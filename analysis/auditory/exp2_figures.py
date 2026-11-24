@@ -111,7 +111,8 @@ def fig_session(d, path):
     ax.set_title("(b) day 1, by level of predictability", loc="left")
     ax.set_ylim(0, ax.get_ylim()[1] * 1.3)
     ax.bar([0], [0], color=EE, label="EE grammar"); ax.bar([0], [0], color=SC, label="SC grammar")
-    ax.legend(fontsize=7.5, frameon=False, loc="upper right", ncol=2)
+    ax.legend(fontsize=7.5, frameon=False, loc="upper right", ncol=2, handlelength=1.0,
+              handletextpad=0.3, columnspacing=0.8, borderpad=0.0, borderaxespad=0.0)
     ax.spines["top"].set_visible(False); ax.spines["right"].set_visible(False)
 
     ax = axes[2]

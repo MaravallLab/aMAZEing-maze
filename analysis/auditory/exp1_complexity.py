@@ -295,7 +295,13 @@ def preference_panel(ax, v, measure, xlabel, thesis, size):
         med=("pi", "median"), q1=("pi", lambda s: s.quantile(0.25)),
         q3=("pi", lambda s: s.quantile(0.75)), value=(measure, "first"))
     colour = COLOURS["vocalisation"]
-    offsets = LABEL_OFFSETS.get(measure, {})
+    offsets = dict(LABEL_OFFSETS.get(measure, {}))
+    # the interaction of two males and urine r1 sit side by side: the higher of the two
+    # carries its label above and the lower one below, so that they never meet
+    med = g.set_index("stimulus")["med"]
+    mm, r1 = "male_male_interaction", "run1_day2_male_w_female_oestrus"
+    if mm in med and r1 in med and med[mm] > med[r1]:
+        offsets.update({mm: (4, 3, "left"), r1: (5, -6, "left")})
     for _, r in g.iterrows():
         ax.plot([r["value"]] * 2, [r["q1"], r["q3"]], color=colour, lw=0.7, alpha=0.6)
         ax.scatter(r["value"], r["med"], color=colour, marker="v", s=size, zorder=3,
