@@ -38,7 +38,7 @@ def test_the_maze_has_its_parts(model, layout):
     assert len(layout.cells) == 17
     assert counts == {"Baseplate": 1, "Panels": 25, "Posts": 36,
                       "Gratings": 6, "Servos": 6, "Reward chutes": 4,
-                      "Covers": 4}
+                      "Covers": 4, "Pellet dispensers": 4}
     assert (grid.width, grid.depth) == (7 * 58.0, 6 * 58.0)
 
 

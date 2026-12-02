@@ -36,6 +36,11 @@ Placed from the printed parts in `hardware/3dmodels`, as STL meshes:
   printed twice, over each pair of arms. They are turned over, so their
   locating tabs hang down inside the walls
 - the transfer tunnel (`maze_parts/archive/transfer_tunnel.stl`)
+- four pellet dispensers (`reward delivery/pellet_dispenser`), one outside each
+  reward arm, standing on the baseplate with their chute outlet at the mouth
+  of the chute wall, so the pellet drops into the arm. Each is the motor
+  holder, base, rotor, feed tank and chute from STL, and the servo from the
+  dispenser's own FreeCAD assembly
 
 Copied from the eight-arm model, because they belong to the same rig: the table
 frame, the home cage, the camera and the infrared illuminator.
@@ -77,9 +82,11 @@ baseplate. If the real tactile maze turns out to be different, change
 - **Where the maze sat on the plate.** The model puts the entrance 50 mm in
   from the near edge, centred left to right, as the eight-arm model does, so the
   tunnel and home cage line up the same way.
-- **The reward dispensers and infrared beams.** Only the chute walls are in the
-  repository, so the servo-driven dispenser above each chute and the beam
-  across it are not modelled.
+- **The infrared beams and the dispenser lids.** The beam that stops each
+  dispenser is not modelled, nor the laser-cut lid (`cap.svg`) and handle on
+  top of the feed tank. The flexible tube in the dispenser's own assembly is
+  left out too: standing on the baseplate, the dispenser's chute already
+  reaches the chute wall at the right height.
 
 ## Rebuilding
 

@@ -7,7 +7,9 @@ the same kit as the eight-arm maze, acrylic panels between MakerBeam posts on a
 baseplate, plus the parts that make it tactile: three pairs of rotating
 gratings, each turned by its own servo, and a reward chute at the end of each
 arm. Everything printed is placed from the STL files in hardware/3dmodels, so
-the model shows the parts as they were printed.
+the model shows the parts as they were printed. Outside each arm stands a
+pellet dispenser, whose chute drops a pellet through the chute wall into the
+arm.
 
 Running it
 ----------
@@ -88,12 +90,32 @@ COVER_STL = {
 }
 TUNNEL_STL = "maze_parts/archive/transfer_tunnel.stl"
 
+# The pellet dispenser, one outside each reward arm, standing on the baseplate
+# with its chute outlet at the mouth of the chute wall, so the pellet drops
+# into the arm. These are the open-neuroscience pellet_dispenser parts for
+# mice, kept in reward delivery/pellet_dispenser. The STL files share the
+# coordinates of the dispenser's own FreeCAD assembly, except where an offset
+# is given here, which moves a part to where that assembly has it.
+DISPENSER_DIR = "reward delivery/pellet_dispenser"
+DISPENSER_STL = {                      # file: offset into the assembly
+    "Motor_holder.stl": (0.0, 0.0, 0.0),
+    "base.stl": (0.0, 0.0, 0.0),
+    "Rotor.stl": (64.95, 50.7, 0.0),   # centred on the servo shaft
+    "Feed_tank.stl": (0.0, 0.0, 0.0),
+    "chute_with_mount.stl": (0.0, 0.0, 0.0),
+}
+DISPENSER_ASSEMBLY = "all_parts_chute_with_mount_v3.FCStd"
+DISPENSER_SERVO = "Shape004"           # the servo, only in the assembly
+DISPENSER_OUTLET = (11.0, 50.7)        # bottom of the chute outlet, its X Y
+DISPENSER_FOOT_Z = -50.0               # underside of the motor holder
+
 # Where things sit inside those files, measured from the meshes.
 GRATING_PLATE_CENTRE = (25.0, 25.0)    # the 50 x 50 x 3 mm plate
 GRATING_HOLE_CENTRE = (23.45, 23.4)    # the hole the servo horn goes through
 GRATING_DISC_CENTRE = (25.9, 74.4)     # the 40 mm disc, ridges along its Y
 GRATING_GAP_MM = 2.0                   # disc stands off the plate by the horn
 CHUTE_PLATE_Y = 1.5                    # chute wall plate mid-plane, in its Y
+CHUTE_MOUTH_Y = 11.8                   # outer end of its chute tube, in its Y
 TUNNEL_AXIS = (38.0, -52.0)            # tube axis, in its X and Y
 TUNNEL_FLANGE_Z = 16.9                 # its flanged end
 TUNNEL_DIA_MM = 51.8
@@ -282,6 +304,7 @@ def parts_list(layout, boxes):
     counts["Servos"] = len(layout.gratings)
     counts["Reward chutes"] = len(layout.ports)
     counts["Covers"] = len(COVER_PLACEMENT)
+    counts["Pellet dispensers"] = len(layout.ports)
     return counts
 
 
@@ -423,6 +446,34 @@ def build(gui=False):
         obj = mesh_part(f"reward_chute_{p['arm']}", "Reward_chutes",
                         REWARD_CHUTE_STL, m, (0.70, 0.70, 0.72))
         obj.Label2 = f"arm {p['arm']}, route {p['route']}"
+
+    # Pellet dispensers, outside the arms, facing the chute walls. The
+    # dispenser's X runs away from the maze and its Z up; its outlet sits over
+    # the chute mouth and its motor holder stands on the baseplate.
+    assembly = App.openDocument(str(MODELS / DISPENSER_DIR /
+                                    DISPENSER_ASSEMBLY), hidden=True)         if gui else App.openDocument(str(MODELS / DISPENSER_DIR /
+                                         DISPENSER_ASSEMBLY))
+    servo_shape = assembly.getObject(DISPENSER_SERVO).Shape.copy()
+    App.closeDocument(assembly.Name)
+    for p in layout.ports:
+        (mx, my), (ux, uy), (nx, ny) = grid.wall(p["wall"])
+        out = (-nx, -ny, 0.0)
+        reach = CHUTE_MOUTH_Y - CHUTE_PLATE_Y
+        mouth = (mx + out[0] * reach, my + out[1] * reach, z0)
+        b = right_handed((ux, uy, 0.0), up, out)    # its Y, along the wall
+        m = matrix((out, b, up), mouth, (*DISPENSER_OUTLET, DISPENSER_FOOT_Z))
+        for f, (dx, dy, dz) in DISPENSER_STL.items():
+            part = m.multiply(App.Matrix(1, 0, 0, dx, 0, 1, 0, dy,
+                                         0, 0, 1, dz, 0, 0, 0, 1))
+            colour = (0.80, 0.86, 0.92) if f == "Feed_tank.stl" else                 (0.92, 0.92, 0.88)
+            obj = mesh_part(f"dispenser_{p['arm']}_{f[:-4].lower()}",
+                            "Pellet_dispensers", f"{DISPENSER_DIR}/{f}", part,
+                            colour)
+        shape = servo_shape.copy()
+        shape.transformShape(m)
+        obj = doc.addObject("Part::Feature", f"dispenser_{p['arm']}_servo")
+        obj.Shape = shape
+        add(obj, "Pellet_dispensers", (0.20, 0.30, 0.65))
 
     # Covers, turned over so the locating tabs hang inside the walls.
     top = z0 + PANEL_HEIGHT_MM
