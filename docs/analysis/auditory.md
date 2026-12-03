@@ -253,6 +253,12 @@ python fibpho_dwell.py     "D:/AuditoryExperiments/dopamine recordings/FIBPHO_AN
 
 `fibpho_arms.py`, `fibpho_dynamics.py` and `fibpho_behaviour.py` take the same `FIBPHO_ANALYSIS` folder as `fibpho_dwell.py`. `fibpho_alignment.py --out DIR` writes somewhere else. With two mice, every photometry test is within these two animals.
 
+`fibpho_activity.py` asks whether the tethered photometry mice were simply less active than the untethered Experiment 1 mice. It counts the distinct arms entered and all arm entries in the first 5 minutes of the silent habituation, and places each tethered mouse within the cohort's spread (z and percentile, no group test). It reads the Experiment 1 folder and the photometry sessions beside it, and writes to `8_arms_w_voc/BATCH_ANALYSIS/tethered_activity/`. The photometry sessions ran before the maze software's exit rule went from 2 to 15 frames, so their re-entries into one arm within 0.43 s are merged first. Only cohort mice with a detailed visit log (tested from December 2025) can be timed.
+
+```bash
+python fibpho_activity.py D:/AuditoryExperiments/8_arms_w_voc --paper-figures DIR
+```
+
 ??? note "Expected layout"
     ```
     dopamine recordings/
