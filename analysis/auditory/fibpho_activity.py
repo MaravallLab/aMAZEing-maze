@@ -19,17 +19,28 @@ starts up; these rows are not entries and are left out (every event within
 STARTUP_S of the first). The next event comes at least half a second later
 in every session.
 
-The photometry sessions (2 to 5 December 2025) ran an earlier version of
-the maze software. On 16 December, before the first cohort session that
-has a detailed visit log, commit 13f26f8 raised the frames an arm must
-stay empty before the mouse counts as having left it from 2 to 15. Under
-the old rule a flicker of the tracking, which a patch cord makes more
-likely, splits one visit into several entries. Logs written before that
-date are therefore put under the new rule: two entries into the same arm
-count as one when the gap between them is shorter than the 13 frames the
-new rule adds (MERGE_GAP_S, at the camera's 30 frames a second). Each arm
-is judged on its own, as the software does. The count without this step
-is kept as entries_raw. Distinct arms cannot change with it.
+The frames an arm must stay empty before the mouse counts as having left
+it (the exit rule) rose from 1 to 15 during the photometry week, 2 to 5
+December 2025. With a short rule a flicker of the tracking splits one visit
+into several entries. A logged visit ends when the rule is met, so visits
+are hardly ever shorter than the rule, and the shortest visits of each log
+show which rule it ran under (printed in stats.txt): about 1, 2, 8 and then
+15 frames, with the changes at the times in EXIT_RULES. Every cohort log
+shows 15. The committed code has the 2 (a3f951a) and the 15 (13f26f8); the 8
+survives only in a comment. Logs with a shorter rule are put under the 15
+frame one: two entries into the same arm count as one when the gap between
+them is shorter than the frames the 15 frame rule would have added, at the
+camera's 30 frames a second. Each arm is judged on its own, as the software
+does. The count without this step is kept as entries_raw. Distinct arms
+cannot change with it. stats.txt repeats the comparison with longer exit
+rules applied to every mouse alike.
+
+Over the whole 15 minutes of the habituation two further figures follow the
+visits as they add up. The block's clock can start before the mouse is in
+the maze, and the software logged the cohort in the maze for only part of
+the block but the photometry mice for nearly all of it on most days. Visits
+are therefore given per minute of the block and per minute the software
+logged the mouse in the maze (time_in_maze_ms, at most the block's length).
 
 A session counts if its trials log says the habituation ran for at least
 5 minutes and its first logged event falls inside that habituation. A
@@ -64,8 +75,11 @@ Outputs (DATA_DIR/BATCH_ANALYSIS/tethered_activity/):
     fig_activity_by_day_entries    by family: entries only
     fig_activity_mean_both         mean over days: distinct arms and entries
     fig_activity_mean_entries      mean over days: entries only
-    each as .png and .pdf; with --paper-figures DIR the four figures are
-    also written to DIR in the thesis style (text width 426.79 pt)
+    fig_activity_cumulative_visits visits adding up over the 15 min, with
+                                   visits per minute of block and in maze
+    fig_activity_cumulative_arms   distinct arms adding up over the 15 min
+    each as .png and .pdf; with --paper-figures DIR the figures are also
+    written to DIR in the thesis style (text width 426.79 pt)
 """
 
 import argparse
@@ -87,9 +101,13 @@ WINDOW_S = 300.0           # first 5 minutes of the habituation
 STARTUP_S = 0.1            # the tracker's start-up frame
 ROIS = [f"ROI{i}" for i in range(1, 9)]
 TEXT_WIDTH_IN = 426.79 / 72.27
-# exit debounce raised from 2 to 15 frames on this date (commit 13f26f8)
-EXIT_RULE_CHANGE = "2025-12-16"
-MERGE_GAP_S = (15 - 2) / 30.0
+BLOCK_S = 900.0            # the whole habituation
+FPS = 30.0
+# exit rule in frames from each session start time on, read from the shortest visits
+EXIT_RULES = [("2025-12-02_00_00", 1), ("2025-12-03_12_00", 2),
+              ("2025-12-03_14_30", 8), ("2025-12-05_13_00", 15)]
+TARGET_RULE_S = 15 / FPS
+CHECK_RULES_S = (0.5, 1.0, 2.0)   # exit rules applied to every mouse alike, as a check
 
 # photometry day folder -> the cohort day of the same stimulus family
 FAMILIES = [("temporal_envelope_modulation", "w1_d1", "Envelope modulation"),
@@ -124,27 +142,48 @@ def habituation_window(dv_path):
     if end - start < WINDOW_S or not (start - 5 <= t0 <= end):
         return None
     rel = hab["sound_on_time"] - t0
-    in_window = hab[(rel >= STARTUP_S) & (rel < WINDOW_S)]
-    arms = in_window[in_window["ROI_visited"].isin(ROIS)]
-    date = re.search(r"time_(\d{4}-\d{2}-\d{2})", folder).group(1)
-    old_rule = date < EXIT_RULE_CHANGE
-    return {"start": t0, "date": date, "old_exit_rule": old_rule,
-            "distinct_arms": int(arms["ROI_visited"].nunique()),
-            "entries": merged_entries(arms) if old_rule else int(len(arms)),
-            "entries_raw": int(len(arms)),
+    seen = hab.assign(t=rel)[(rel >= STARTUP_S) & (rel < BLOCK_S)]
+    arms = seen[seen["ROI_visited"].isin(ROIS)]
+    began = re.search(r"time_(\d{4}-\d{2}-\d{2}_\d{2}_\d{2})", os.path.basename(folder)).group(1)
+    rule = [frames for since, frames in EXIT_RULES if began >= since][-1]
+    visits = {s: merged_visits(arms, s - rule / FPS) for s in CHECK_RULES_S}
+    times, names = visits[TARGET_RULE_S]
+    in_maze = pd.to_numeric(t.loc[t["trial_ID"] == 1, "time_in_maze_ms"], errors="coerce").max()
+    in_maze_min = min(in_maze / 1000, BLOCK_S) / 60
+    zones = dv[~((dv["trial_ID"] == 1) & (dv["sound_on_time"] < t0 + STARTUP_S))]
+    first = {a: times[names == a].min() for a in np.unique(names)}
+    return {"start": t0, "date": began, "exit_frames": rule,
+            "shortest_visits_frames": FPS * zones["time_spent_seconds"].quantile(0.05),
+            "distinct_arms": int(len(np.unique(names[times < WINDOW_S]))),
+            "entries": int((times < WINDOW_S).sum()),
+            "entries_raw": int((arms["t"] < WINDOW_S).sum()),
+            "first_detected_s": seen["t"].min(),
+            "minutes_in_maze": in_maze_min,
+            "visits_15min": len(times), "visits_15min_raw": len(arms),
+            "visits_per_min": len(times) / (BLOCK_S / 60),
+            "visits_per_min_in_maze": len(times) / in_maze_min,
+            "arms_15min": len(first),
+            "minutes_to_all_8": max(first.values()) / 60 if len(first) == 8 else np.nan,
+            **{f"visits_per_min_in_maze_exit_{s:g}s": len(v[0]) / in_maze_min
+               for s, v in visits.items()},
             "startup_rows": int((rel < STARTUP_S).sum()),
-            "log": os.path.relpath(dv_path, os.path.dirname(os.path.dirname(folder)))}
+            "log": os.path.relpath(dv_path, os.path.dirname(os.path.dirname(folder))),
+            "_visit_t": times, "_first_t": np.sort(list(first.values()))}
 
 
-def merged_entries(arms):
-    """Entries under the 15 frame exit rule: re-entries into one arm within MERGE_GAP_S are one."""
-    n = 0
-    for _, g in arms.groupby("ROI_visited"):
-        on = g["sound_on_time"].to_numpy(float)
-        order = np.argsort(on)
-        on, off = on[order], (on + g["time_spent_seconds"].to_numpy(float))[order]
-        n += 1 + int((on[1:] - np.maximum.accumulate(off)[:-1] >= MERGE_GAP_S).sum())
-    return n
+def merged_visits(arms, gap_s):
+    """Start time and arm of every visit, re-entries into one arm within gap_s being one visit."""
+    times, names = [], []
+    for name, g in arms.sort_values("t").groupby("ROI_visited"):
+        on = g["t"].to_numpy(float)
+        off = np.maximum.accumulate(on + g["time_spent_seconds"].to_numpy(float))
+        new = np.ones(len(on), bool)
+        if gap_s > 1e-9:
+            new[1:] = on[1:] - off[:-1] >= gap_s
+        times.extend(on[new])
+        names.extend([name] * int(new.sum()))
+    order = np.argsort(times)
+    return np.array(times)[order], np.array(names)[order]
 
 
 def best_session(folders):
@@ -286,7 +325,140 @@ def draw(t, path, by_day, measures, thesis=False):
     plt.close(fig)
 
 
+def curve(times):
+    """A count that steps up at each time, from 0 to the end of the block, in minutes."""
+    return np.r_[0, times, BLOCK_S] / 60, np.r_[0, np.arange(1, len(times) + 1), len(times)]
+
+
+def draw_curves(ax, d, col, thesis):
+    """One line per mouse for one day, and the cohort's mean."""
+    coh = d[d["group"] == "untethered"]
+    for times in coh[col]:
+        ax.step(*curve(times), where="post", color=COHORT_COLOUR, alpha=0.45,
+                lw=0.5 if thesis else 0.8)
+    grid = np.arange(0, BLOCK_S + 1, 5)
+    mean = np.mean([np.searchsorted(times, grid, side="right") for times in coh[col]], axis=0)
+    ax.plot(grid / 60, mean, color="black", lw=0.9 if thesis else 1.4, ls=(0, (4, 2)), zorder=4)
+    for _, r in d[d["group"] == "tethered"].sort_values("mouse").iterrows():
+        ax.step(*curve(r[col]), where="post", color=TETHERED_COLOURS[r["mouse"]],
+                lw=1.2 if thesis else 2, zorder=5)
+    ax.set_xlim(0, BLOCK_S / 60)
+    ax.set_xticks([0, 5, 10, 15])
+    ax.spines[["top", "right"]].set_visible(False)
+
+
+def curve_legend(fig, thesis, dots):
+    line = lambda c, lw, ls="-", m="": plt.Line2D([], [], color=c, lw=lw, ls=ls, marker=m, ms=3)
+    m = "o" if dots else ""
+    handles = [line(COHORT_COLOUR, 0.8, m=m)] + [line(c, 1.4, m=m)
+                                                 for c in TETHERED_COLOURS.values()]
+    handles.append(line("black", 1, (0, (4, 2))))
+    labels = ["Untethered mouse"] + [f"{k.replace('_', '.')} (tethered)"
+                                     for k in TETHERED_COLOURS] + ["Untethered mean"]
+    fig.legend(handles, labels, loc="lower center", ncol=4, frameon=False,
+               fontsize=6 if thesis else 8, handletextpad=0.5, columnspacing=1.4)
+
+
+def save_curves(fig, path, thesis):
+    for ext in ("png", "pdf"):
+        fig.savefig(f"{path}.{ext}", dpi=300 if thesis else 200)
+    plt.close(fig)
+
+
+def fig_cumulative_visits(t, path, thesis=False):
+    size = (TEXT_WIDTH_IN, 4.1) if thesis else (11, 7)
+    fig = plt.figure(figsize=size)
+    gs = fig.add_gridspec(2, 3, width_ratios=[1, 1, 1.25])
+    days = [(t[t["day"] == day], title) for _, day, title in FAMILIES]
+    top = 1.05 * max(len(v) for d, _ in days for v in d["_visit_t"])
+    for k, (d, title) in enumerate(days):
+        ax = fig.add_subplot(gs[k // 2, k % 2])
+        draw_curves(ax, d, "_visit_t", thesis)
+        ax.set_ylim(0, top)
+        ax.set_title(title)
+        if k % 2 == 0:
+            ax.set_ylabel("Arm visits so far")
+        if k >= 2:
+            ax.set_xlabel("Minutes of silent habituation")
+    for i, (col, label) in enumerate([("visits_per_min", "Visits per minute of the block"),
+                                      ("visits_per_min_in_maze", "Visits per minute in the maze")]):
+        ax = fig.add_subplot(gs[i, 2])
+        high = max(d[col].max() for d, _ in days)
+        for x, (d, _) in enumerate(days):
+            c = d.loc[d["group"] == "untethered", col].to_numpy(float)
+            ax.scatter(x - 0.12 + jitter(c, high), c, s=6 if thesis else 16,
+                       color=COHORT_COLOUR, alpha=0.8, lw=0)
+            ax.plot([x - 0.3, x + 0.06], [c.mean()] * 2, color="black",
+                    lw=0.9 if thesis else 1.4, ls=(0, (2.5, 1.2)), zorder=4)
+            for j, (_, r) in enumerate(d[d["group"] == "tethered"].sort_values("mouse").iterrows()):
+                ax.scatter(x + 0.2 + 0.12 * j, r[col], s=13 if thesis else 32, lw=0,
+                           color=TETHERED_COLOURS[r["mouse"]], zorder=5)
+        ax.set_xlim(-0.45, 3.5)
+        ax.set_ylim(0, high * 1.08)
+        ax.set_xticks(range(4))
+        ax.set_xticklabels(["Env.", "Int.", "Seq.", "Voc."])
+        ax.set_title(label)
+        ax.spines[["top", "right"]].set_visible(False)
+    curve_legend(fig, thesis, dots=True)
+    fig.tight_layout(rect=(0, 0.24 / size[1], 1, 1))
+    save_curves(fig, path, thesis)
+
+
+def fig_cumulative_arms(t, path, thesis=False):
+    size = (TEXT_WIDTH_IN, 2.1) if thesis else (12, 3.8)
+    fig, axes = plt.subplots(1, 4, figsize=size, sharey=True)
+    for ax, (_, day, title) in zip(axes, FAMILIES):
+        draw_curves(ax, t[t["day"] == day], "_first_t", thesis)
+        ax.set_ylim(0, 8.4)
+        ax.set_yticks(range(0, 9, 2))
+        ax.set_title(title)
+    axes[0].set_ylabel("Different arms\nvisited so far")
+    fig.text(0.5, 0.24 / size[1], "Minutes of silent habituation", ha="center", va="bottom",
+             fontsize=7 if thesis else 8)
+    curve_legend(fig, thesis, dots=False)
+    fig.tight_layout(rect=(0, 0.34 / size[1], 1, 1))
+    save_curves(fig, path, thesis)
+
+
 # -- text --------------------------------------------------------------
+
+def report_block(t, say):
+    """The whole 15 minutes: rates, coverage and the exit rule check."""
+    cols = [("visits_per_min", "Visits per minute of the block"),
+            ("visits_per_min_in_maze", "Visits per minute in the maze"),
+            ("minutes_in_maze", "Minutes logged in the maze"),
+            ("first_detected_s", "Seconds before the mouse is first detected"),
+            ("arms_15min", "Different arms visited in 15 min")]
+    cols += [(f"visits_per_min_in_maze_exit_{s:g}s",
+              f"Check, visits per minute in the maze, {s:g} s exit rule for all")
+             for s in CHECK_RULES_S]
+    four = t[t["day"].isin([d for _, d, _ in FAMILIES])]
+    mean = four.groupby(["group", "mouse"], as_index=False)[[c for c, _ in cols]].mean()
+    say("\n== WHOLE HABITUATION, 15 MIN")
+    for title, d in ([(title, t[t["day"] == day]) for _, day, title in FAMILIES]
+                     + [("Mean over the four matched day types", mean)]):
+        coh, teth = d[d["group"] == "untethered"], d[d["group"] == "tethered"]
+        say(f"\n{title}: untethered n = {len(coh)}")
+        for col, label in cols:
+            v = coh[col].to_numpy(float)
+            parts = []
+            for _, r in teth.sort_values("mouse").iterrows():
+                name = f"{r['mouse'].replace('_', '.')} {r[col]:.2f}"
+                if v.std() == 0:
+                    parts.append(f"{name} (no z, every untethered mouse has {v[0]:g})")
+                    continue
+                z, pct = placement(r[col], v)
+                parts.append(f"{name} (z {z:+.2f}, percentile {pct:.0f})")
+            say(f"  {label}: untethered {v.mean():.2f}, SD {v.std(ddof=1):.2f}, "
+                f"range {v.min():.2f} to {v.max():.2f}; " + "; ".join(parts))
+        if "minutes_to_all_8" in d:
+            m = coh["minutes_to_all_8"]
+            say(f"  Minutes to reach all 8 arms: untethered {m.notna().sum()} of {len(m)} did, "
+                f"median {m.median():.1f}; " + "; ".join(
+                    f"{r['mouse'].replace('_', '.')} " + (
+                        f"{r['minutes_to_all_8']:.1f}" if np.isfinite(r["minutes_to_all_8"])
+                        else "did not") for _, r in teth.sort_values("mouse").iterrows()))
+
 
 def describe(c, teth, say):
     for col, label in MEASURES:
@@ -318,12 +490,16 @@ def report(t, skipped, say):
     if partial:
         say("No usable habituation log on these days: "
             + ", ".join(f"{m} {d}" for m, d in partial))
-    old = t[t["old_exit_rule"]]
-    say(f"\n{len(old)} sessions logged under the 2 frame exit rule "
-        f"({', '.join(sorted(old['group'].unique()))}); re-entries into one arm within "
-        f"{MERGE_GAP_S:.3f} s merged. Entries, raw -> merged:")
-    for _, r in old.sort_values(["mouse", "date"]).iterrows():
-        say(f"  {r['mouse'].replace('_', '.')} {r['day']}: {r['entries_raw']} -> {r['entries']}")
+    say("\nExit rule of each tethered log, the 5th percentile of its visit lengths that shows it, "
+        "and entries raw -> under the 15 frame rule:")
+    for _, r in t[t["group"] == "tethered"].sort_values(["mouse", "date"]).iterrows():
+        say(f"  {r['mouse'].replace('_', '.')} {r['day']} ({r['date']}): {r['exit_frames']} frames "
+            f"(shortest visits {r['shortest_visits_frames']:.1f} frames); first 5 min "
+            f"{r['entries_raw']} -> {r['entries']}, 15 min "
+            f"{r['visits_15min_raw']} -> {r['visits_15min']}")
+    say(f"  untethered logs: {sorted(coh['exit_frames'].unique())} frames, shortest visits "
+        f"{coh['shortest_visits_frames'].min():.1f} to "
+        f"{coh['shortest_visits_frames'].max():.1f} frames")
     say("\n== BY STIMULUS FAMILY")
     for title, c, teth in panels(t, True):
         say(f"\n{title}: untethered n = {len(c)}")
@@ -352,7 +528,8 @@ def main():
     os.makedirs(out, exist_ok=True)
 
     t, skipped = collect(args.data_dir, photometry)
-    t.drop(columns="start").to_csv(os.path.join(out, "sessions.csv"), index=False)
+    t.drop(columns=["start", "_visit_t", "_first_t"]).to_csv(
+        os.path.join(out, "sessions.csv"), index=False)
     lines = []
 
     def say(text=""):
@@ -360,6 +537,7 @@ def main():
         print(text)
 
     report(t, skipped, say)
+    report_block(t, say)
     with open(os.path.join(out, "stats.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
 
@@ -370,6 +548,8 @@ def main():
     with plt.rc_context({"font.size": 8, "axes.titlesize": 10}):
         for name, by_day, measures in figures:
             draw(t, os.path.join(out, name), by_day, measures)
+        fig_cumulative_visits(t, os.path.join(out, "fig_activity_cumulative_visits"))
+        fig_cumulative_arms(t, os.path.join(out, "fig_activity_cumulative_arms"))
     if args.paper_figures:
         os.makedirs(args.paper_figures, exist_ok=True)
         with plt.rc_context({"font.family": "serif", "font.size": 7, "axes.titlesize": 7,
@@ -377,6 +557,10 @@ def main():
                              "pdf.fonttype": 42}):
             for name, by_day, measures in figures:
                 draw(t, os.path.join(args.paper_figures, name), by_day, measures, thesis=True)
+            fig_cumulative_visits(t, os.path.join(
+                args.paper_figures, "fig_activity_cumulative_visits"), thesis=True)
+            fig_cumulative_arms(t, os.path.join(
+                args.paper_figures, "fig_activity_cumulative_arms"), thesis=True)
     print(f"\nAll outputs saved to:\n  {out}")
 
 
