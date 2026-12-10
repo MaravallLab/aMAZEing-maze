@@ -78,6 +78,8 @@ Outputs (DATA_DIR/BATCH_ANALYSIS/tethered_activity/):
     fig_activity_cumulative_visits visits adding up over the 15 min, with
                                    visits per minute of block and in maze
     fig_activity_cumulative_arms   distinct arms adding up over the 15 min
+    fig_activity_overall           the same measures with every mouse once,
+                                   averaged over the matched days it ran
     each as .png and .pdf; with --paper-figures DIR the figures are also
     written to DIR in the thesis style (text width 426.79 pt)
 """
@@ -420,7 +422,86 @@ def fig_cumulative_arms(t, path, thesis=False):
     save_curves(fig, path, thesis)
 
 
+OVERALL = [("visits_per_min", "Visits per minute\nof the block"),
+           ("visits_per_min_in_maze", "Visits per minute\nin the maze")]
+GRID_S = np.arange(0, BLOCK_S + 1, 5)
+
+
+def overall(t):
+    """One row per mouse: its mean over the matched days it ran, curves included."""
+    rows = []
+    for (group, mouse), d in t[t["day"].isin([d for _, d, _ in FAMILIES])].groupby(
+            ["group", "mouse"]):
+        rows.append({"group": group, "mouse": mouse, "days": len(d),
+                     **{c: d[c].mean() for c in ("visits_per_min", "visits_per_min_in_maze",
+                                                 "arms_15min")},
+                     **{c: np.mean([np.searchsorted(v, GRID_S, side="right") for v in d[c]], axis=0)
+                        for c in ("_visit_t", "_first_t")}})
+    return pd.DataFrame(rows)
+
+
+def fig_overall(t, path, thesis=False):
+    """Every mouse once, averaged over days: visits and arms adding up, and the two rates."""
+    m = overall(t)
+    coh = m[m["group"] == "untethered"]
+    teth = m[m["group"] == "tethered"].sort_values("mouse")
+    size = (TEXT_WIDTH_IN, 2.35) if thesis else (12, 4.4)
+    fig, axes = plt.subplots(1, 4, figsize=size, width_ratios=[1.25, 1.25, 1, 1])
+    for ax, col, title in ((axes[0], "_visit_t", "Arm visits\nso far"),
+                           (axes[1], "_first_t", "Different arms\nvisited so far")):
+        for y in coh[col]:
+            ax.plot(GRID_S / 60, y, color=COHORT_COLOUR, alpha=0.5, lw=0.5 if thesis else 0.8)
+        ax.plot(GRID_S / 60, np.mean(list(coh[col]), axis=0), color="black",
+                lw=0.9 if thesis else 1.4, ls=(0, (4, 2)), zorder=4)
+        for _, r in teth.iterrows():
+            ax.plot(GRID_S / 60, r[col], color=TETHERED_COLOURS[r["mouse"]],
+                    lw=1.2 if thesis else 2, zorder=5)
+        ax.set_xlim(0, BLOCK_S / 60)
+        ax.set_xticks([0, 5, 10, 15])
+        ax.set_xlabel("Minutes of habituation")
+        ax.set_title(title)
+    axes[0].set_ylim(0)
+    axes[1].set_ylim(0, 8.4)
+    axes[1].set_yticks(range(0, 9, 2))
+    for ax, (col, title) in zip(axes[2:], OVERALL):
+        c = coh[col].to_numpy(float)
+        ax.scatter(jitter(c, c.max()), c, s=8 if thesis else 20, color=COHORT_COLOUR,
+                   alpha=0.8, lw=0)
+        ax.plot([-0.28, 0.28], [c.mean()] * 2, color="black", lw=0.9 if thesis else 1.4,
+                ls=(0, (4, 2)), zorder=4)
+        for k, (_, r) in enumerate(teth.iterrows()):
+            ax.scatter(1 + (k - 0.5) * 0.2, r[col], s=18 if thesis else 40, lw=0,
+                       color=TETHERED_COLOURS[r["mouse"]], zorder=5)
+        ax.set_xlim(-0.5, 1.5)
+        ax.set_ylim(0, c.max() * 1.08)
+        ax.set_xticks([0, 1])
+        ax.set_xticklabels([f"Untethered\n(n = {len(c)})", f"Tethered\n(n = {len(teth)})"])
+        ax.set_title(title)
+    for ax in axes:
+        ax.spines[["top", "right"]].set_visible(False)
+    curve_legend(fig, thesis, dots=True)
+    fig.tight_layout(rect=(0, 0.22 / size[1], 1, 1))
+    save_curves(fig, path, thesis)
+
+
 # -- text --------------------------------------------------------------
+
+def report_overall(t, say):
+    """The averages of fig_overall, and the same with only the mice that ran all four days."""
+    m = overall(t)
+    teth = m[m["group"] == "tethered"].sort_values("mouse")
+    for label, coh in (("all untethered mice", m[m["group"] == "untethered"]),
+                       ("untethered mice with all four days (check)",
+                        m[(m["group"] == "untethered") & (m["days"] == 4)])):
+        say(f"\n== OVERALL AVERAGE, {label}, n = {len(coh)}")
+        for col, name in OVERALL + [("arms_15min", "Different arms visited in 15 min")]:
+            v = coh[col].to_numpy(float)
+            say(f"  {name.replace(chr(10), ' ')}: untethered {v.mean():.2f}, SD {v.std(ddof=1):.2f}, "
+                f"range {v.min():.2f} to {v.max():.2f}; " + "; ".join(
+                    "{} {:.2f} (z {:+.2f}, percentile {:.0f})".format(
+                        r["mouse"].replace("_", "."), r[col], *placement(r[col], v))
+                    for _, r in teth.iterrows()))
+
 
 def report_block(t, say):
     """The whole 15 minutes: rates, coverage and the exit rule check."""
@@ -538,6 +619,7 @@ def main():
 
     report(t, skipped, say)
     report_block(t, say)
+    report_overall(t, say)
     with open(os.path.join(out, "stats.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
 
@@ -550,6 +632,7 @@ def main():
             draw(t, os.path.join(out, name), by_day, measures)
         fig_cumulative_visits(t, os.path.join(out, "fig_activity_cumulative_visits"))
         fig_cumulative_arms(t, os.path.join(out, "fig_activity_cumulative_arms"))
+        fig_overall(t, os.path.join(out, "fig_activity_overall"))
     if args.paper_figures:
         os.makedirs(args.paper_figures, exist_ok=True)
         with plt.rc_context({"font.family": "serif", "font.size": 7, "axes.titlesize": 7,
@@ -561,6 +644,7 @@ def main():
                 args.paper_figures, "fig_activity_cumulative_visits"), thesis=True)
             fig_cumulative_arms(t, os.path.join(
                 args.paper_figures, "fig_activity_cumulative_arms"), thesis=True)
+            fig_overall(t, os.path.join(args.paper_figures, "fig_activity_overall"), thesis=True)
     print(f"\nAll outputs saved to:\n  {out}")
 
 
