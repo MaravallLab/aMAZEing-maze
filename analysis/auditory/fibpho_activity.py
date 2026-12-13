@@ -379,7 +379,7 @@ def fig_cumulative_visits(t, path, thesis=False):
         ax.set_ylim(0, top)
         ax.set_title(title)
         if k % 2 == 0:
-            ax.set_ylabel("Arm visits so far")
+            ax.set_ylabel("Cumulative arm visits")
         if k >= 2:
             ax.set_xlabel("Minutes of silent habituation")
     for i, (col, label) in enumerate([("visits_per_min", "Visits per minute of the block"),
@@ -414,7 +414,7 @@ def fig_cumulative_arms(t, path, thesis=False):
         ax.set_ylim(0, 8.4)
         ax.set_yticks(range(0, 9, 2))
         ax.set_title(title)
-    axes[0].set_ylabel("Different arms\nvisited so far")
+    axes[0].set_ylabel("Cumulative number of\ndifferent arms visited")
     fig.text(0.5, 0.24 / size[1], "Minutes of silent habituation", ha="center", va="bottom",
              fontsize=7 if thesis else 8)
     curve_legend(fig, thesis, dots=False)
@@ -447,8 +447,8 @@ def fig_overall(t, path, thesis=False):
     teth = m[m["group"] == "tethered"].sort_values("mouse")
     size = (TEXT_WIDTH_IN, 2.35) if thesis else (12, 4.4)
     fig, axes = plt.subplots(1, 4, figsize=size, width_ratios=[1.25, 1.25, 1, 1])
-    for ax, col, title in ((axes[0], "_visit_t", "Arm visits\nso far"),
-                           (axes[1], "_first_t", "Different arms\nvisited so far")):
+    for ax, col, title in ((axes[0], "_visit_t", "Cumulative\narm visits"),
+                           (axes[1], "_first_t", "Cumulative number of\ndifferent arms visited")):
         for y in coh[col]:
             ax.plot(GRID_S / 60, y, color=COHORT_COLOUR, alpha=0.5, lw=0.5 if thesis else 0.8)
         ax.plot(GRID_S / 60, np.mean(list(coh[col]), axis=0), color="black",
