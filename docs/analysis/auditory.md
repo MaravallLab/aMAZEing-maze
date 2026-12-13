@@ -95,7 +95,7 @@ Run them in this order: later scripts read the tables of earlier ones. [Reproduc
     Mixed models of visit length: class by set, consonance, roughness, modulation. Also writes `arm_blocks.csv`, the arm by block table that `exp1_approach.py`, `exp1_individuals.py`, `exp1_bd_model.py` and `complexity_3d.py` read. `--shuffled-only` writes its results to `lmm_shuffled/`.
 
 ??? note "`exp1_individuals.py` (calls `exp1_individuals.R`)"
-    Each stimulus against silence in a mixed model beside the mice; every mouse's index for every stimulus and day; the vocalisation day by day, mouse by mouse; how the variance of the index divides between day, stimulus, mouse and session; principal components of what each session did. Run `exp1_stimulus_pi.py` and `exp1_lmm.py` first.
+    Each stimulus against silence in a mixed model beside the mice; every mouse's index for every stimulus and day; the vocalisation day by day, mouse by mouse (`fig_exp1_voc_by_day`), and the synthetic sounds, pooled, against the silent arm the same way (`fig_exp1_synth_by_day`); how the variance of the index divides between day, stimulus, mouse and session; principal components of what each session did. Run `exp1_stimulus_pi.py` and `exp1_lmm.py` first.
 
 ??? note "`exp1_consistency_checks.py`"
     Two questions raised on Chapter 4.

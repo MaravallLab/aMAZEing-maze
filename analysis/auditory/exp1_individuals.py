@@ -13,7 +13,8 @@ How the averages of Experiment 1 divide among the animals behind them.
    correction within the set.
 2. Every mouse's index for every stimulus on every day, as a grid, and one mouse
    whose session departs from the group, in close-up.
-3. The vocalisation against the silent arm, day by day, one line per mouse.
+3. The vocalisation against the silent arm, day by day, one line per mouse, and the
+   same for the synthetic sounds, pooled, on the four days that had them.
 4. How the variance of the per-session index divides between the day, the
    stimulus, the mouse and the session (a mouse on one day), with bootstrap
    intervals, and again with the silent arm's own visits taken out, since every
@@ -34,7 +35,7 @@ Reads DATA_DIR/BATCH_ANALYSIS/lmm/arm_blocks.csv (exp1_lmm.py) and
 stimulus_pi/stimulus_pi.csv (exp1_stimulus_pi.py). Outputs go to
 DATA_DIR/BATCH_ANALYSIS/individuals/; with --thesis-figures the figures are also
 written as fig_exp1_stimulus_pi_lmm, fig_exp1_individuals, fig_exp1_voc_by_day,
-fig_exp1_variance and fig_exp1_pca, under new names, for review before any goes
+fig_exp1_synth_by_day, fig_exp1_variance and fig_exp1_pca, under new names, for review before any goes
 into the thesis.
 """
 
@@ -341,9 +342,24 @@ def fig_individual_lines(st, d, cls, example, path):
 
 def fig_voc_by_day(cls, icc, path):
     """The vocalisation against the silent arm, day by day, one line per mouse."""
-    pm = cls.groupby(["mouse", "set"])["voc_vs_silent"].mean().unstack().reindex(columns=SET_ORDER)
+    fig_index_by_day(cls, icc, "voc_vs_silent", SET_ORDER, "Vocalisation against\nthe silent arm",
+                     path)
+
+
+def fig_synth_by_day(cls, icc, path):
+    """The synthetic sounds, pooled, against the silent arm, day by day, one line per
+    mouse, on the four days that had synthetic sounds."""
+    fig_index_by_day(cls, icc, "synth_vs_silent", SET_ORDER[:4],
+                     "Synthetic sounds against\nthe silent arm", path)
+
+
+def fig_index_by_day(cls, icc, col, sets, ylabel, path):
+    """One index of a session day by day, one line per mouse coloured by its mean over
+    the days, the medians over mice with their quartiles, and the share of the
+    variance between mice."""
+    pm = cls.groupby(["mouse", "set"])[col].mean().unstack().reindex(columns=sets)
     fig, ax = plt.subplots(figsize=(4.6, 3.0))
-    xs = np.arange(len(SET_ORDER))
+    xs = np.arange(len(sets))
     for mouse, row in pm.iterrows():
         y = row.to_numpy(float)
         colour = CMAP(NORM(np.nanmean(y)))
@@ -356,9 +372,9 @@ def fig_voc_by_day(cls, icc, path):
                 capsize=2, lw=1.2, zorder=4)
     ax.axhline(0, color="black", lw=0.6, ls=(0, (4, 2)))
     ax.set_xticks(xs)
-    ax.set_xticklabels(SET_ORDER, rotation=20, ha="right")
-    ax.set_ylabel("Vocalisation against\nthe silent arm")
-    r = icc.set_index("index").loc["voc_vs_silent"]
+    ax.set_xticklabels(sets, rotation=20, ha="right")
+    ax.set_ylabel(ylabel)
+    r = icc.set_index("index").loc[col]
     ax.text(0.02, 0.97, f"between mice {r['icc'] * 100:.0f}% of the variance "
                         f"(95% interval {r['low'] * 100:.0f} to {r['high'] * 100:.0f}%)",
             transform=ax.transAxes, ha="left", va="top", fontsize=6, color=INK)
@@ -603,6 +619,7 @@ def main():
             fig_individual_lines(st_session, d, cls, example,
                                  os.path.join(t, "fig_exp1_individuals_lines"))
             fig_voc_by_day(cls, icc, os.path.join(t, "fig_exp1_voc_by_day"))
+            fig_synth_by_day(cls, icc, os.path.join(t, "fig_exp1_synth_by_day"))
             fig_variance(var, var_adj, icc, os.path.join(t, "fig_exp1_variance"))
             fig_pca(x, explained, loadings, icc, os.path.join(t, "fig_exp1_pca"))
     print(f"\nclose-up: {example}")
