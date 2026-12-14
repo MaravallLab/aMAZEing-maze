@@ -13,8 +13,9 @@ How the averages of Experiment 1 divide among the animals behind them.
    correction within the set.
 2. Every mouse's index for every stimulus on every day, as a grid, and one mouse
    whose session departs from the group, in close-up.
-3. The vocalisation against the silent arm, day by day, one line per mouse, and the
-   same for the synthetic sounds, pooled, on the four days that had them.
+3. The vocalisation against the silent arm, day by day, one line per mouse; the
+   same for the synthetic sounds, pooled, on the four days that had them; and for
+   every sound arm, the vocalisation included, pooled, on all five days.
 4. How the variance of the per-session index divides between the day, the
    stimulus, the mouse and the session (a mouse on one day), with bootstrap
    intervals, and again with the silent arm's own visits taken out, since every
@@ -35,8 +36,8 @@ Reads DATA_DIR/BATCH_ANALYSIS/lmm/arm_blocks.csv (exp1_lmm.py) and
 stimulus_pi/stimulus_pi.csv (exp1_stimulus_pi.py). Outputs go to
 DATA_DIR/BATCH_ANALYSIS/individuals/; with --thesis-figures the figures are also
 written as fig_exp1_stimulus_pi_lmm, fig_exp1_individuals, fig_exp1_voc_by_day,
-fig_exp1_synth_by_day, fig_exp1_variance and fig_exp1_pca, under new names, for review before any goes
-into the thesis.
+fig_exp1_synth_by_day, fig_exp1_sound_by_day, fig_exp1_variance and fig_exp1_pca,
+under new names, for review before any goes into the thesis.
 """
 
 import argparse
@@ -86,6 +87,7 @@ def session_tables(d):
                                   "stimulus": stim, "family": fam,
                                   "pi": pi(mean_visit(h), silent), "log_silent": np.log(silent)})
         voc, syn = mean_visit(g[g["cls"] == "vocalisation"]), mean_visit(g[g["cls"] == "synthetic"])
+        sound = mean_visit(g[g["cls"] != "silent"])
         blocks = g["block"].nunique()
         t_arm = g.groupby("arm")["time_s"].sum()
         p = t_arm / t_arm.sum() if t_arm.sum() > 0 else t_arm * np.nan
@@ -93,7 +95,7 @@ def session_tables(d):
         cls_rows.append({
             "mouse": mouse, "set": set_name, "session": session,
             "voc_vs_silent": pi(voc, silent), "synth_vs_silent": pi(syn, silent),
-            "voc_vs_synth": pi(voc, syn),
+            "voc_vs_synth": pi(voc, syn), "sound_vs_silent": pi(sound, silent),
             "entries_per_block": g["visits"].sum() / blocks,
             "log_visit_s": np.log(mean_visit(g)) if np.isfinite(mean_visit(g)) else np.nan,
             "time_per_block_s": g["time_s"].sum() / blocks,
@@ -351,6 +353,13 @@ def fig_synth_by_day(cls, icc, path):
     mouse, on the four days that had synthetic sounds."""
     fig_index_by_day(cls, icc, "synth_vs_silent", SET_ORDER[:4],
                      "Synthetic sounds against\nthe silent arm", path)
+
+
+def fig_sound_by_day(cls, icc, path):
+    """Every sound arm, the vocalisation with the synthetic sounds, pooled against the
+    silent arm, day by day, one line per mouse, on all five days."""
+    fig_index_by_day(cls, icc, "sound_vs_silent", SET_ORDER,
+                     "All sounds against\nthe silent arm", path)
 
 
 def fig_index_by_day(cls, icc, col, sets, ylabel, path):
@@ -620,6 +629,7 @@ def main():
                                  os.path.join(t, "fig_exp1_individuals_lines"))
             fig_voc_by_day(cls, icc, os.path.join(t, "fig_exp1_voc_by_day"))
             fig_synth_by_day(cls, icc, os.path.join(t, "fig_exp1_synth_by_day"))
+            fig_sound_by_day(cls, icc, os.path.join(t, "fig_exp1_sound_by_day"))
             fig_variance(var, var_adj, icc, os.path.join(t, "fig_exp1_variance"))
             fig_pca(x, explained, loadings, icc, os.path.join(t, "fig_exp1_pca"))
     print(f"\nclose-up: {example}")

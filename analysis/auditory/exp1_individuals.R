@@ -18,7 +18,8 @@
 #    own mean visit as a fixed effect.
 # 3. The share of variance between mice (intraclass correlation) of the
 #    vocalisation index, the synthetic index, the vocalisation against the
-#    synthetic sounds and the first two principal components of the sessions,
+#    synthetic sounds, every sound arm pooled against the silent arm, and the
+#    first two principal components of the sessions,
 #    each with the set as a fixed effect.
 #
 #   Rscript exp1_individuals.R <out_dir>
@@ -132,7 +133,8 @@ icc <- function(m) {
   v$vcov[v$grp == "mouse"] / sum(v$vcov)
 }
 irows <- list()
-for (col in c("voc_vs_silent", "synth_vs_silent", "voc_vs_synth", "pc1", "pc2")) {
+for (col in c("voc_vs_silent", "synth_vs_silent", "voc_vs_synth", "sound_vs_silent", "pc1",
+              "pc2")) {
   x <- sc[is.finite(sc[[col]]), ]
   x$y <- x[[col]]
   m <- lmer(y ~ set + (1 | mouse), data = x, REML = TRUE)
