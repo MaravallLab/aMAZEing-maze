@@ -80,6 +80,9 @@ Outputs (DATA_DIR/BATCH_ANALYSIS/tethered_activity/):
     fig_activity_cumulative_arms   distinct arms adding up over the 15 min
     fig_activity_overall           the same measures with every mouse once,
                                    averaged over the matched days it ran
+    ..._smoother_lines             the last three again, each running total read
+                                   once a minute and joined by straight lines
+                                   instead of a step at every visit
     each as .png and .pdf; with --paper-figures DIR the figures are also
     written to DIR in the thesis style (text width 426.79 pt)
 """
@@ -104,6 +107,7 @@ STARTUP_S = 0.1            # the tracker's start-up frame
 ROIS = [f"ROI{i}" for i in range(1, 9)]
 TEXT_WIDTH_IN = 426.79 / 72.27
 BLOCK_S = 900.0            # the whole habituation
+SMOOTH_S = 60              # the _smoother_lines figures read each running total once a minute
 FPS = 30.0
 # exit rule in frames from each session start time on, read from the shortest visits
 EXIT_RULES = [("2025-12-02_00_00", 1), ("2025-12-03_12_00", 2),
@@ -332,18 +336,30 @@ def curve(times):
     return np.r_[0, times, BLOCK_S] / 60, np.r_[0, np.arange(1, len(times) + 1), len(times)]
 
 
-def draw_curves(ax, d, col, thesis):
-    """One line per mouse for one day, and the cohort's mean."""
+def counts_at(times, grid):
+    """The running total of a mouse at each time of grid."""
+    return np.searchsorted(times, grid, side="right")
+
+
+def draw_curves(ax, d, col, thesis, smooth=False):
+    """One line per mouse for one day, and the cohort's mean. With smooth, each total is
+    read once every SMOOTH_S and the readings joined by straight lines, instead of a step
+    at every visit."""
     coh = d[d["group"] == "untethered"]
+    grid = np.arange(0, BLOCK_S + 1, SMOOTH_S if smooth else 5)
+
+    def line(times, **style):
+        if smooth:
+            ax.plot(grid / 60, counts_at(times, grid), solid_joinstyle="round", **style)
+        else:
+            ax.step(*curve(times), where="post", **style)
+
     for times in coh[col]:
-        ax.step(*curve(times), where="post", color=COHORT_COLOUR, alpha=0.45,
-                lw=0.5 if thesis else 0.8)
-    grid = np.arange(0, BLOCK_S + 1, 5)
-    mean = np.mean([np.searchsorted(times, grid, side="right") for times in coh[col]], axis=0)
+        line(times, color=COHORT_COLOUR, alpha=0.45, lw=0.5 if thesis else 0.8)
+    mean = np.mean([counts_at(times, grid) for times in coh[col]], axis=0)
     ax.plot(grid / 60, mean, color="black", lw=0.9 if thesis else 1.4, ls=(0, (4, 2)), zorder=4)
     for _, r in d[d["group"] == "tethered"].sort_values("mouse").iterrows():
-        ax.step(*curve(r[col]), where="post", color=TETHERED_COLOURS[r["mouse"]],
-                lw=1.2 if thesis else 2, zorder=5)
+        line(r[col], color=TETHERED_COLOURS[r["mouse"]], lw=1.2 if thesis else 2, zorder=5)
     ax.set_xlim(0, BLOCK_S / 60)
     ax.set_xticks([0, 5, 10, 15])
     ax.spines[["top", "right"]].set_visible(False)
@@ -367,7 +383,7 @@ def save_curves(fig, path, thesis):
     plt.close(fig)
 
 
-def fig_cumulative_visits(t, path, thesis=False):
+def fig_cumulative_visits(t, path, thesis=False, smooth=False):
     size = (TEXT_WIDTH_IN, 4.1) if thesis else (11, 7)
     fig = plt.figure(figsize=size)
     gs = fig.add_gridspec(2, 3, width_ratios=[1, 1, 1.25])
@@ -375,7 +391,7 @@ def fig_cumulative_visits(t, path, thesis=False):
     top = 1.05 * max(len(v) for d, _ in days for v in d["_visit_t"])
     for k, (d, title) in enumerate(days):
         ax = fig.add_subplot(gs[k // 2, k % 2])
-        draw_curves(ax, d, "_visit_t", thesis)
+        draw_curves(ax, d, "_visit_t", thesis, smooth)
         ax.set_ylim(0, top)
         ax.set_title(title)
         if k % 2 == 0:
@@ -406,11 +422,11 @@ def fig_cumulative_visits(t, path, thesis=False):
     save_curves(fig, path, thesis)
 
 
-def fig_cumulative_arms(t, path, thesis=False):
+def fig_cumulative_arms(t, path, thesis=False, smooth=False):
     size = (TEXT_WIDTH_IN, 2.1) if thesis else (12, 3.8)
     fig, axes = plt.subplots(1, 4, figsize=size, sharey=True)
     for ax, (_, day, title) in zip(axes, FAMILIES):
-        draw_curves(ax, t[t["day"] == day], "_first_t", thesis)
+        draw_curves(ax, t[t["day"] == day], "_first_t", thesis, smooth)
         ax.set_ylim(0, 8.4)
         ax.set_yticks(range(0, 9, 2))
         ax.set_title(title)
@@ -440,21 +456,24 @@ def overall(t):
     return pd.DataFrame(rows)
 
 
-def fig_overall(t, path, thesis=False):
-    """Every mouse once, averaged over days: visits and arms adding up, and the two rates."""
+def fig_overall(t, path, thesis=False, smooth=False):
+    """Every mouse once, averaged over days: visits and arms adding up, and the two rates.
+    With smooth, the totals are drawn once every SMOOTH_S instead of every 5 s."""
     m = overall(t)
     coh = m[m["group"] == "untethered"]
     teth = m[m["group"] == "tethered"].sort_values("mouse")
+    keep = np.isin(GRID_S, np.arange(0, BLOCK_S + 1, SMOOTH_S)) if smooth else slice(None)
+    x = GRID_S[keep] / 60
     size = (TEXT_WIDTH_IN, 2.35) if thesis else (12, 4.4)
     fig, axes = plt.subplots(1, 4, figsize=size, width_ratios=[1.25, 1.25, 1, 1])
     for ax, col, title in ((axes[0], "_visit_t", "Cumulative\narm visits"),
                            (axes[1], "_first_t", "Cumulative number of\ndifferent arms visited")):
         for y in coh[col]:
-            ax.plot(GRID_S / 60, y, color=COHORT_COLOUR, alpha=0.5, lw=0.5 if thesis else 0.8)
-        ax.plot(GRID_S / 60, np.mean(list(coh[col]), axis=0), color="black",
+            ax.plot(x, y[keep], color=COHORT_COLOUR, alpha=0.5, lw=0.5 if thesis else 0.8)
+        ax.plot(x, np.mean(list(coh[col]), axis=0)[keep], color="black",
                 lw=0.9 if thesis else 1.4, ls=(0, (4, 2)), zorder=4)
         for _, r in teth.iterrows():
-            ax.plot(GRID_S / 60, r[col], color=TETHERED_COLOURS[r["mouse"]],
+            ax.plot(x, r[col][keep], color=TETHERED_COLOURS[r["mouse"]],
                     lw=1.2 if thesis else 2, zorder=5)
         ax.set_xlim(0, BLOCK_S / 60)
         ax.set_xticks([0, 5, 10, 15])
@@ -597,6 +616,16 @@ def report(t, skipped, say):
         describe(c, teth, say)
 
 
+def cumulative_figures(t, folder, thesis):
+    """The three figures with running totals, as steps and again with smoother lines."""
+    for smooth, suffix in ((False, ""), (True, "_smoother_lines")):
+        fig_cumulative_visits(t, os.path.join(folder, "fig_activity_cumulative_visits" + suffix),
+                              thesis, smooth)
+        fig_cumulative_arms(t, os.path.join(folder, "fig_activity_cumulative_arms" + suffix),
+                            thesis, smooth)
+        fig_overall(t, os.path.join(folder, "fig_activity_overall" + suffix), thesis, smooth)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("data_dir", nargs="?", default="D:/AuditoryExperiments/8_arms_w_voc")
@@ -630,9 +659,7 @@ def main():
     with plt.rc_context({"font.size": 8, "axes.titlesize": 10}):
         for name, by_day, measures in figures:
             draw(t, os.path.join(out, name), by_day, measures)
-        fig_cumulative_visits(t, os.path.join(out, "fig_activity_cumulative_visits"))
-        fig_cumulative_arms(t, os.path.join(out, "fig_activity_cumulative_arms"))
-        fig_overall(t, os.path.join(out, "fig_activity_overall"))
+        cumulative_figures(t, out, thesis=False)
     if args.paper_figures:
         os.makedirs(args.paper_figures, exist_ok=True)
         with plt.rc_context({"font.family": "serif", "font.size": 7, "axes.titlesize": 7,
@@ -640,11 +667,7 @@ def main():
                              "pdf.fonttype": 42}):
             for name, by_day, measures in figures:
                 draw(t, os.path.join(args.paper_figures, name), by_day, measures, thesis=True)
-            fig_cumulative_visits(t, os.path.join(
-                args.paper_figures, "fig_activity_cumulative_visits"), thesis=True)
-            fig_cumulative_arms(t, os.path.join(
-                args.paper_figures, "fig_activity_cumulative_arms"), thesis=True)
-            fig_overall(t, os.path.join(args.paper_figures, "fig_activity_overall"), thesis=True)
+            cumulative_figures(t, args.paper_figures, thesis=True)
     print(f"\nAll outputs saved to:\n  {out}")
 
 
